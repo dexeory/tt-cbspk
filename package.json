@@ -1,8 +1,8 @@
 {
   "name": "tt-cbspk",
   "appName": "TizenTube CBS",
-  "version": "1.15.5-cbspk.3",
-  "description": "tt-lite-mod 1.15.5 (TizenTube 1.15.2 fork) with *.googlevideo.com routed via https://vpn.cbspk.ru:2083/gv/",
+  "version": "1.15.5-cbspk.4",
+  "description": "tt-lite-mod 1.15.5 (TizenTube 1.15.2 fork) with every *.googlevideo.com request routed via https://vpn.cbspk.ru:2083/gv/",
   "packageType": "mods",
   "websiteURL": "https://youtube.com/tv?additionalDataUrl=http%3A%2F%2Flocalhost%3A8085%2Fdial%2Fapps%2FYouTube",
   "main": "dist/userScript.js",

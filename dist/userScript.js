@@ -1,17 +1,20 @@
 /* tt-lite-mod: TizenTube 1.15.2 (GPL-3.0, https://github.com/reisxd/TizenTube) + this block only.
    Change: requests to *.googlevideo.com are routed through the owner's HTTPS proxy (vpn.cbspk.ru:2083, IP allow-listed).
-   tt-cbspk 1.15.5-cbspk.3 (host swap googlevideo.com -> c.youtube.com via Smart DNS/SNI proxy, no HTTPS proxy hop): hooks also accept URL objects and Request, setAttribute/src on media, sendBeacon; re-applied every 2 s;
-   tiny telemetry beacons (/dbg/<kind>) show which request path the player really uses. */
+   tt-cbspk 1.15.5-cbspk.4: every *.googlevideo.com URL -> https://vpn.cbspk.ru:2083/gv/<url> (real Host reaches Google).
+   Hooks: XHR.open, fetch (string / URL / Request), setAttribute('src'), media/source .src, sendBeacon, JSON.parse (URLs inside player JSON),
+   re-applied every 2 s. Tiny telemetry beacons (/dbg/<kind>) show which request path the player really uses. */
 (function () {
   var P = "https://vpn.cbspk.ru:2083/gv/";
   var D = "https://vpn.cbspk.ru:2083/dbg/";
   var RX = /^(https?:)?\/\/[a-z0-9.-]+\.googlevideo\.com\//i;
-  var cnt = {};
-  function dbg(k) {
+  var cnt = {}, total = 0;
+  function dbg(k, max) {
     try {
-      k = String(k).toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, 60);
+      if (total > 60) return;
+      k = String(k).toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, max || 60);
       cnt[k] = (cnt[k] || 0) + 1;
       if (cnt[k] > 3) return;
+      total++;
       new Image().src = D + k + "-" + cnt[k] + "?" + Date.now();
     } catch (e) {}
   }
@@ -26,8 +29,7 @@
     dbg("rw-" + k);
     if (s.indexOf("//") === 0) s = "https:" + s;
     else if (s.indexOf("http://") === 0) s = "https://" + s.slice(7);
-    // *.googlevideo.com and *.c.youtube.com are the same CDN nodes; c.youtube.com SNI is not dropped by DPI
-    return s.replace(/^(https:\/\/[a-z0-9.-]+)\.googlevideo\.com\//i, "$1.c.youtube.com/");
+    return P + s;
   }
   function install() {
     try {
@@ -46,12 +48,21 @@
       if (window.fetch && !window.fetch.__gvp) {
         var f = window.fetch;
         window.fetch = function (i, n) {
+          var redir = false;
           try {
             var s = str(i);
-            if (s !== null) i = r(i, s === i ? "fetch-str" : "fetch-url");
+            if (s !== null) { redir = /^https?:\/\/redirector\./i.test(s); i = r(i, s === i ? "fetch-str" : "fetch-url"); }
             else if (i && typeof i.url === "string" && RX.test(i.url)) i = new Request(r(i.url, "fetch-req"), i);
           } catch (e) {}
-          return f.call(this, i, n);
+          var p = f.call(this, i, n);
+          if (redir) {
+            try {
+              p.then(function (res) {
+                try { res.clone().text().then(function (t) { dbg("redir-" + res.status + "-" + t.slice(0, 200), 260); }); } catch (e) {}
+              });
+            } catch (e) {}
+          }
+          return p;
         };
         window.fetch.__gvp = 1;
       }
@@ -83,10 +94,27 @@
         navigator.sendBeacon.__gvp = 1;
       }
     } catch (e) {}
+    try {
+      if (!JSON.parse.__gvp) {
+        var jp = JSON.parse;
+        var JR = /https?:(?:\\?\/){2}([a-z0-9.-]+\.googlevideo\.com)(?=[\\\/?])/gi;
+        JSON.parse = function (s) {
+          try {
+            if (typeof s === "string" && s.indexOf("googlevideo.com") > -1 && JR.test(s)) {
+              JR.lastIndex = 0;
+              s = s.replace(JR, function (m, h) { dbg("rw-json"); return P + "https://" + h; });
+            }
+            JR.lastIndex = 0;
+          } catch (e) {}
+          return jp.apply(this, arguments);
+        };
+        JSON.parse.__gvp = 1;
+      }
+    } catch (e) {}
   }
   install();
   setInterval(install, 2000);
-  dbg("boot-" + location.hostname);
+  dbg("boot-v4-" + location.hostname);
   try {
     if (window.Worker && !window.Worker.__gvp) {
       var W = window.Worker;
@@ -99,7 +127,7 @@
       l.getEntries().forEach(function (e) {
         var n = e.name || "";
         if (n.indexOf(P) === 0) dbg("viaproxy-" + e.initiatorType);
-        else if (/googlevideo\.com/i.test(n)) dbg("direct-" + e.initiatorType);
+        else if (/googlevideo\.com/i.test(n)) dbg("direct-" + e.initiatorType + "-" + n.replace(/^https?:\/\//, "").split("/")[0].replace(/^rr\d+---sn-[a-z0-9]+/, "rrn"));
       });
     }).observe({ entryTypes: ["resource"] });
   } catch (e) {}
