@@ -1,34 +1,107 @@
 /* tt-lite-mod: TizenTube 1.15.2 (GPL-3.0, https://github.com/reisxd/TizenTube) + this block only.
-   Change: requests to *.googlevideo.com are routed through the owner's HTTPS proxy (vpn.cbspk.ru:2083, IP allow-listed). */
+   Change: requests to *.googlevideo.com are routed through the owner's HTTPS proxy (vpn.cbspk.ru:2083, IP allow-listed).
+   tt-cbspk 1.15.5-cbspk.3 (host swap googlevideo.com -> c.youtube.com via Smart DNS/SNI proxy, no HTTPS proxy hop): hooks also accept URL objects and Request, setAttribute/src on media, sendBeacon; re-applied every 2 s;
+   tiny telemetry beacons (/dbg/<kind>) show which request path the player really uses. */
 (function () {
   var P = "https://vpn.cbspk.ru:2083/gv/";
+  var D = "https://vpn.cbspk.ru:2083/dbg/";
   var RX = /^(https?:)?\/\/[a-z0-9.-]+\.googlevideo\.com\//i;
-  function r(u) {
-    if (typeof u !== "string" || !RX.test(u)) return u;
-    if (u.indexOf("//") === 0) u = "https:" + u;
-    return P + u;
+  var cnt = {};
+  function dbg(k) {
+    try {
+      k = String(k).toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, 60);
+      cnt[k] = (cnt[k] || 0) + 1;
+      if (cnt[k] > 3) return;
+      new Image().src = D + k + "-" + cnt[k] + "?" + Date.now();
+    } catch (e) {}
   }
-  var xo = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (m, u) {
-    var a = Array.prototype.slice.call(arguments);
-    a[1] = r(u);
-    return xo.apply(this, a);
-  };
-  if (window.fetch) {
-    var f = window.fetch;
-    window.fetch = function (i, n) {
-      try {
-        if (typeof i === "string") i = r(i);
-        else if (i && i.url && RX.test(i.url)) i = new Request(r(i.url), i);
-      } catch (e) {}
-      return f.call(this, i, n);
-    };
+  function str(u) {
+    if (typeof u === "string") return u;
+    if (u && typeof u === "object" && typeof u.href === "string") return u.href;
+    return null;
   }
+  function r(u, k) {
+    var s = str(u);
+    if (s === null || !RX.test(s)) return u;
+    dbg("rw-" + k);
+    if (s.indexOf("//") === 0) s = "https:" + s;
+    else if (s.indexOf("http://") === 0) s = "https://" + s.slice(7);
+    // *.googlevideo.com and *.c.youtube.com are the same CDN nodes; c.youtube.com SNI is not dropped by DPI
+    return s.replace(/^(https:\/\/[a-z0-9.-]+)\.googlevideo\.com\//i, "$1.c.youtube.com/");
+  }
+  function install() {
+    try {
+      var xp = XMLHttpRequest.prototype;
+      if (!xp.open.__gvp) {
+        var xo = xp.open;
+        xp.open = function (m, u) {
+          var a = Array.prototype.slice.call(arguments);
+          a[1] = r(u, "xhr");
+          return xo.apply(this, a);
+        };
+        xp.open.__gvp = 1;
+      }
+    } catch (e) {}
+    try {
+      if (window.fetch && !window.fetch.__gvp) {
+        var f = window.fetch;
+        window.fetch = function (i, n) {
+          try {
+            var s = str(i);
+            if (s !== null) i = r(i, s === i ? "fetch-str" : "fetch-url");
+            else if (i && typeof i.url === "string" && RX.test(i.url)) i = new Request(r(i.url, "fetch-req"), i);
+          } catch (e) {}
+          return f.call(this, i, n);
+        };
+        window.fetch.__gvp = 1;
+      }
+    } catch (e) {}
+    try {
+      var sa = Element.prototype.setAttribute;
+      if (!sa.__gvp) {
+        Element.prototype.setAttribute = function (nm, v) {
+          try { if (String(nm).toLowerCase() === "src") v = r(v, "setattr"); } catch (e) {}
+          return sa.call(this, nm, v);
+        };
+        Element.prototype.setAttribute.__gvp = 1;
+      }
+    } catch (e) {}
+    try {
+      [HTMLMediaElement, HTMLSourceElement].forEach(function (C) {
+        var d = Object.getOwnPropertyDescriptor(C.prototype, "src");
+        if (d && d.set && !d.set.__gvp) {
+          var st = function (v) { d.set.call(this, r(v, "mediasrc")); };
+          st.__gvp = 1;
+          Object.defineProperty(C.prototype, "src", { get: d.get, set: st, configurable: true });
+        }
+      });
+    } catch (e) {}
+    try {
+      if (navigator.sendBeacon && !navigator.sendBeacon.__gvp) {
+        var sb = navigator.sendBeacon;
+        navigator.sendBeacon = function (u, d) { return sb.call(this, r(u, "beacon"), d); };
+        navigator.sendBeacon.__gvp = 1;
+      }
+    } catch (e) {}
+  }
+  install();
+  setInterval(install, 2000);
+  dbg("boot-" + location.hostname);
   try {
-    var d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
-    if (d && d.set) Object.defineProperty(HTMLMediaElement.prototype, "src", {
-      get: d.get, set: function (v) { d.set.call(this, r(v)); }, configurable: true
-    });
+    if (window.Worker && !window.Worker.__gvp) {
+      var W = window.Worker;
+      window.Worker = function (u, o) { dbg("worker"); return new W(u, o); };
+      window.Worker.prototype = W.prototype; window.Worker.__gvp = 1;
+    }
+  } catch (e) {}
+  try {
+    new PerformanceObserver(function (l) {
+      l.getEntries().forEach(function (e) {
+        var n = e.name || "";
+        if (n.indexOf(P) === 0) dbg("viaproxy-" + e.initiatorType);
+        else if (/googlevideo\.com/i.test(n)) dbg("direct-" + e.initiatorType);
+      });
+    }).observe({ entryTypes: ["resource"] });
   } catch (e) {}
 })();
 /* tt-lite-mod 1.15.5: one-time settings change for old TVs (re-enable anytime in TizenTube settings):
