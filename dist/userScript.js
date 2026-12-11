@@ -1,6 +1,6 @@
 /* tt-lite-mod: TizenTube 1.15.2 (GPL-3.0, https://github.com/reisxd/TizenTube) + this block only.
    Change: requests to *.googlevideo.com are routed through the owner's HTTPS proxy (vpn.cbspk.ru:2083, IP allow-listed).
-   tt-cbspk 1.15.5-cbspk.4: every *.googlevideo.com URL -> https://vpn.cbspk.ru:2083/gv/<url> (real Host reaches Google).
+   tt-cbspk 1.15.5-cbspk.5 (beacons via sendBeacon/fetch, CSP/error reports): every *.googlevideo.com URL -> https://vpn.cbspk.ru:2083/gv/<url> (real Host reaches Google).
    Hooks: XHR.open, fetch (string / URL / Request), setAttribute('src'), media/source .src, sendBeacon, JSON.parse (URLs inside player JSON),
    re-applied every 2 s. Tiny telemetry beacons (/dbg/<kind>) show which request path the player really uses. */
 (function () {
@@ -8,14 +8,22 @@
   var D = "https://vpn.cbspk.ru:2083/dbg/";
   var RX = /^(https?:)?\/\/[a-z0-9.-]+\.googlevideo\.com\//i;
   var cnt = {}, total = 0;
+  var sb0 = null, f0 = null;
+  try { if (navigator.sendBeacon) sb0 = navigator.sendBeacon.bind(navigator); } catch (e) {}
+  try { if (window.fetch) f0 = window.fetch.bind(window); } catch (e) {}
+  function send(u) {
+    try { if (sb0 && sb0(u, "")) return; } catch (e) {}
+    try { if (f0) { f0(u, { mode: "no-cors", keepalive: true }); return; } } catch (e) {}
+    try { new Image().src = u; } catch (e) {}
+  }
   function dbg(k, max) {
     try {
-      if (total > 60) return;
+      if (total > 80) return;
       k = String(k).toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, max || 60);
       cnt[k] = (cnt[k] || 0) + 1;
       if (cnt[k] > 3) return;
       total++;
-      new Image().src = D + k + "-" + cnt[k] + "?" + Date.now();
+      send(D + k + "-" + cnt[k] + "?" + Date.now());
     } catch (e) {}
   }
   function str(u) {
@@ -114,7 +122,13 @@
   }
   install();
   setInterval(install, 2000);
-  dbg("boot-v4-" + location.hostname);
+  dbg("boot-v5-" + location.hostname);
+  try {
+    window.addEventListener("securitypolicyviolation", function (e) {
+      dbg("csp-" + e.violatedDirective + "-" + String(e.blockedURI).replace(/^https?:\/\//, "").split("/")[0]);
+    });
+    window.addEventListener("error", function (e) { dbg("err-" + String(e.message).slice(0, 50)); });
+  } catch (e) {}
   try {
     if (window.Worker && !window.Worker.__gvp) {
       var W = window.Worker;
