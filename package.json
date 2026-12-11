@@ -1,0 +1,26 @@
+{
+  "name": "tt-cbspk",
+  "appName": "TizenTube CBS",
+  "version": "1.15.5-cbspk.1",
+  "description": "tt-lite-mod 1.15.5 (TizenTube 1.15.2 fork) with *.googlevideo.com routed via https://vpn.cbspk.ru:2083/gv/",
+  "packageType": "mods",
+  "websiteURL": "https://youtube.com/tv?additionalDataUrl=http%3A%2F%2Flocalhost%3A8085%2Fdial%2Fapps%2FYouTube",
+  "main": "dist/userScript.js",
+  "author": "Reis Can (original); fork",
+  "serviceFile": "dist/service.js",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause",
+    "MediaStop",
+    "MediaFastForward",
+    "MediaRewind",
+    "MediaTrackNext",
+    "MediaTrackPrevious"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reisxd/TizenTube.git"
+  },
+  "license": "GPL-3.0-only"
+}
